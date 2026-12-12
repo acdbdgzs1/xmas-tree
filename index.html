@@ -1861,14 +1861,43 @@ const HAND_TUNE = {
 
 const VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
-// 模型优先用同目录的那份（国内手机访问不到 Google 的存储），没有再退回官方地址
-const MODEL_LOCAL = './hand_landmarker.task';
-const MODEL_REMOTE = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// 模型候选地址：jsDelivr 在国内通常最快，其次本站，最后官方 Google 存储
+const MODEL_URLS = [
+  'https://cdn.jsdelivr.net/gh/acdbdgzs1/xmas-tree@main/hand_landmarker.task',
+  './hand_landmarker.task',
+  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+];
 
 const withTimeout = (p, ms, msg) => Promise.race([
   p,
   new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))
 ]);
+
+/* 带进度的下载，自己控制超时，也能显示百分比 */
+async function fetchWithProgress(url, onProgress){
+  const res = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const total = Number(res.headers.get('content-length') || 0);
+  if (!res.body || !total){
+    const ab = await res.arrayBuffer();
+    onProgress(1);
+    return ab;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;){
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    onProgress(got / total);
+  }
+  const out = new Uint8Array(got);
+  let pos = 0;
+  for (const c of chunks){ out.set(c, pos); pos += c.length; }
+  return out.buffer;
+}
 
 async function startGesture(){
   if (state.gesture) return;
@@ -1889,13 +1918,27 @@ async function startGesture(){
     camWrap.classList.add('on');
     camTag.textContent = '加载模型 …';
 
-    // 2) 再按需加载识别模型（同目录优先，GPU 不可用退回 CPU，每一步都有超时）
-    const slowTimer = setTimeout(() => { camTag.textContent = '下载识别模型…'; }, 4000);
-    const vision = await withTimeout(import(VISION_URL), 30000, '识别库加载超时');
-    const fileset = await withTimeout(vision.FilesetResolver.forVisionTasks(WASM_URL), 40000, '识别引擎加载超时');
+    // 2) 再按需加载识别模型：先下模型（带百分比），再初始化识别器
+    const slowTimer = setTimeout(() => { camTag.textContent = '加载识别引擎…'; }, 4000);
+    const vision = await withTimeout(import(VISION_URL), 40000, '识别库加载超时');
+    const fileset = await withTimeout(vision.FilesetResolver.forVisionTasks(WASM_URL), 60000, '识别引擎加载超时');
 
-    const opts = (modelPath, delegate) => ({
-      baseOptions: { modelAssetPath: modelPath, delegate },
+    let modelBuf = null;
+    for (const u of MODEL_URLS){
+      try {
+        camTag.textContent = '下载模型 0%';
+        modelBuf = await withTimeout(fetchWithProgress(u, f => {
+          camTag.textContent = '下载模型 ' + Math.round(f * 100) + '%';
+        }), 180000, '模型下载超时');
+        break;
+      } catch (e){
+        console.warn('模型地址不可用：', u, e.message);
+      }
+    }
+    if (!modelBuf) throw new Error('模型下载失败');
+
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetBuffer: modelBuf, delegate },
       runningMode: 'VIDEO',
       numHands: 2,
       minHandDetectionConfidence: 0.45,
@@ -1903,24 +1946,21 @@ async function startGesture(){
       minTrackingConfidence: 0.4
     });
 
-    const combos = [
-      [MODEL_LOCAL, 'GPU'], [MODEL_LOCAL, 'CPU'],
-      [MODEL_REMOTE, 'GPU'], [MODEL_REMOTE, 'CPU']
-    ];
     let lastErr = null;
-    for (const [modelPath, delegate] of combos){
+    for (const delegate of ['GPU', 'CPU']){
       try {
+        camTag.textContent = '初始化识别器…';
         hand.landmarker = await withTimeout(
-          vision.HandLandmarker.createFromOptions(fileset, opts(modelPath, delegate)),
-          45000, '模型加载超时'
+          vision.HandLandmarker.createFromOptions(fileset, opts(delegate)),
+          60000, '识别器初始化超时'
         );
         break;
       } catch (e){
         lastErr = e;
-        console.warn('识别器加载失败：', modelPath, delegate, e);
+        console.warn('识别器初始化失败：', delegate, e);
       }
     }
-    if (!hand.landmarker) throw lastErr || new Error('模型加载失败');
+    if (!hand.landmarker) throw lastErr || new Error('识别器初始化失败');
     clearTimeout(slowTimer);
 
     state.gesture = true;
