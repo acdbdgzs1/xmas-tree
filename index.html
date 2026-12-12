@@ -311,7 +311,7 @@ try {
 if (SOFT_GPU) quality = 0;
 // 记住上次手动选的画质
 try {
-  const saved = localStorage.getItem('xmas-quality');
+  const saved = localStorage.getItem('xmas-quality-v2');
   if (saved !== null && saved !== '' && !SOFT_GPU){
     const q = Number(saved);
     if (q >= 0 && q <= 2) quality = q;
@@ -638,7 +638,10 @@ function makeAurora({ w, h, y, z, seed, colA, colB, intensity, opacity }){
 
 makeAurora({ w: 700, h: 190, y: 100, z: -560, seed: 0.0, colA: '#25f7a6', colB: '#31c8ff', intensity: 2.2, opacity: 1.0 });
 makeAurora({ w: 600, h: 165, y: 90,  z: -450, seed: 3.7, colA: '#3affc8', colB: '#7a8cff', intensity: 1.4, opacity: 0.9 });
-makeAurora({ w: 520, h: 140, y: 80,  z: -360, seed: 8.1, colA: '#5affd0', colB: '#c07bff', intensity: 0.8, opacity: 0.85 });
+// 第三层极光在手机上是纯填充开销，省掉
+if (!IS_MOBILE){
+  makeAurora({ w: 520, h: 140, y: 80,  z: -360, seed: 8.1, colA: '#5affd0', colB: '#c07bff', intensity: 0.8, opacity: 0.85 });
+}
 
 /* =========================================================
    6. 雪山
@@ -1262,7 +1265,8 @@ const fwMat = new THREE.ShaderMaterial({
     }`
 });
 const fwObjs = [];
-for (let k = 0; k < 7; k++){
+const FW_TRAIL = IS_MOBILE ? 4 : 7;
+for (let k = 0; k < FW_TRAIL; k++){
   const obj = new THREE.Points(fwGeo, fwMat);
   obj.frustumCulled = false;
   obj.renderOrder = 30;
@@ -1613,7 +1617,7 @@ btnQ.addEventListener('click', () => {
   quality = (quality + 2) % 3;      // 高 → 中 → 低 → 高
   applyQuality();
   syncQuality();
-  try { localStorage.setItem('xmas-quality', String(quality)); } catch (e) {}
+  try { localStorage.setItem('xmas-quality-v2', String(quality)); } catch (e) {}
   toast('画质：' + ['低（关泛光）', '中（降分辨率）', '高'][quality], 2200);
 });
 applyQuality();
@@ -1847,7 +1851,7 @@ const hand = {
 
 /* 手势灵敏度：嫌不够灵就把阈值调低、增益调大 */
 const HAND_TUNE = {
-  interval: IS_MOBILE ? 42 : 28,   // 识别节流（毫秒），越小越跟手
+  interval: IS_MOBILE ? 70 : 28,   // 识别节流（毫秒）：手机上放宽，别把 CPU 吃满
   smooth: 0.6,       // 平滑系数，越大越跟手、越小越稳
   openAt: 2.9,       // 伸出指数 ≥ 这个 → 散开（满值 4.3）
   fistAt: 1.2,       // 伸出指数 ≤ 这个 → 聚拢
@@ -1940,7 +1944,7 @@ async function startGesture(){
     const opts = (delegate) => ({
       baseOptions: { modelAssetBuffer: modelBuf, delegate },
       runningMode: 'VIDEO',
-      numHands: 2,
+      numHands: IS_MOBILE ? 1 : 2,   // 手机只解算一只手，省一半推理开销
       minHandDetectionConfidence: 0.45,
       minHandPresenceConfidence: 0.45,
       minTrackingConfidence: 0.4
@@ -2190,7 +2194,7 @@ let badWindows = 0;
 let nextAutoFire = 5.5;
 
 function baseDPR(){
-  let d = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 1.5);
+  let d = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.25 : 1.5);
   // 4K 屏上高像素比会画出上千万像素，按总像素封顶
   const MAXPX = 3.6e6;
   const px = innerWidth * innerHeight * d * d;
@@ -2318,22 +2322,25 @@ function animate(now){
 
   composer.render();
 
-  // 帧率自适应：平均帧率低、或有卡顿尖峰，就降一档（连续两次确认才降，避免误判）
+  // 帧率自适应：只有在“确实持续卡”时才降一档。
+  // 刚打开的着色器编译、以及手势识别占用的抖动，都不算数，也不算数后记住。
   fpsAcc += dt; frames++;
   if (dt > worstDt) worstDt = dt;
-  if (frames >= 45){
+  if (frames >= 90){
     const fps = frames / fpsAcc;
     const worst = worstDt;
     fpsAcc = 0; frames = 0; worstDt = 0;
-    if (elapsed > 3){
-      if (fps < 55 || worst > 0.05) badWindows++;
+    const settled = elapsed > 6;                 // 前 6 秒一律不降
+    if (settled && !state.gesture){              // 手势开着时 CPU 被识别占着，不迁怒画质
+      if (fps < 46 && worst > 0.06) badWindows++;
       else badWindows = 0;
-      if (badWindows >= 2 && quality > 0){
+      if (badWindows >= 3 && quality > 0){
         quality--;
         badWindows = 0;
-        applyQuality();
-        try { localStorage.setItem('xmas-quality', String(quality)); } catch (e) {}
+        applyQuality();                          // 注意：自动降档不写进 localStorage
       }
+    } else {
+      badWindows = 0;
     }
   }
 
