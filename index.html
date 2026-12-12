@@ -1881,7 +1881,7 @@ async function fetchWithProgress(url, onProgress){
   if (!res.body || !total){
     const ab = await res.arrayBuffer();
     onProgress(1);
-    return ab;
+    return new Uint8Array(ab);
   }
   const reader = res.body.getReader();
   const chunks = [];
@@ -1891,12 +1891,12 @@ async function fetchWithProgress(url, onProgress){
     if (done) break;
     chunks.push(value);
     got += value.length;
-    onProgress(got / total);
+    onProgress(Math.min(1, got / total));
   }
   const out = new Uint8Array(got);
   let pos = 0;
   for (const c of chunks){ out.set(c, pos); pos += c.length; }
-  return out.buffer;
+  return out;
 }
 
 async function startGesture(){
@@ -1929,7 +1929,7 @@ async function startGesture(){
         camTag.textContent = '下载模型 0%';
         modelBuf = await withTimeout(fetchWithProgress(u, f => {
           camTag.textContent = '下载模型 ' + Math.round(f * 100) + '%';
-        }), 180000, '模型下载超时');
+        }), 240000, '模型下载超时');
         break;
       } catch (e){
         console.warn('模型地址不可用：', u, e.message);
