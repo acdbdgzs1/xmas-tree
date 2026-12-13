@@ -885,9 +885,9 @@ const GAL_CY = 10.5;
       // 72% 贴着光带（形成清晰的螺旋线），28% 向外喷洒成雾
       let band;
       if (rnd() < 0.72){
-        band = (rnd() - 0.5) * 0.55;
+        band = (rnd() - 0.5) * 1.05;
       } else {
-        const spray = Math.pow(rnd(), 1.6) * 1.6;
+        const spray = Math.pow(rnd(), 1.7) * 1.15;
         band = (rnd() < 0.5 ? -1 : 1) * spray;
       }
       const rad = Math.max(0.04, rrBase + band);
@@ -896,7 +896,7 @@ const GAL_CY = 10.5;
       z = Math.sin(aa) * rad;
 
       // 贴着光带的更白更亮，喷出去的偏青偏暗
-      const onBand = Math.abs(band) < 0.3;
+      const onBand = Math.abs(band) < 0.52;
       const g = rnd();
       if (onBand){
         col = g < 0.55 ? cWhite : cIce;
@@ -919,7 +919,7 @@ const GAL_CY = 10.5;
       x = Math.cos(a) * r;
       z = Math.sin(a) * r;
       col = rnd() < 0.75 ? cWhite : cIce;
-      sz = 0.085 + Math.pow(rnd(), 1.2) * 0.075;
+      sz = 0.10 + Math.pow(rnd(), 1.2) * 0.09;
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
