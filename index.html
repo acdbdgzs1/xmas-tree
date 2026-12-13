@@ -854,6 +854,21 @@ shock.renderOrder = 12;
 scene.add(shock);
 let shockT = -1;
 
+/* 开场时在画面里闪几颗十字星芒（参考视频里那种镜头光斑） */
+const flares = [];
+[[7, 17, -3], [-9, 12, -5], [1, 22, -7]].forEach((p, i) => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: starTex, color: 0xffffff, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0
+  }));
+  sp.position.set(p[0], p[1], p[2]);
+  sp.scale.set(10, 10, 1);
+  sp.visible = false;
+  sp.renderOrder = 13;
+  scene.add(sp);
+  flares.push({ sprite: sp, at: 0.22 + i * 0.32, t: -1 });
+});
+
 /* =========================================================
    8. 圣诞树粒子
    ========================================================= */
@@ -1057,6 +1072,7 @@ treeGeo.setAttribute('position', new THREE.BufferAttribute(curPos, 3).setUsage(T
 treeGeo.setAttribute('aColor', new THREE.BufferAttribute(vColor, 3));
 treeGeo.setAttribute('aSize', new THREE.BufferAttribute(vSize, 1));
 treeGeo.setAttribute('aSeed', new THREE.BufferAttribute(vSeed, 1));
+treeGeo.setAttribute('aTarget', new THREE.BufferAttribute(treePos, 3));
 treeGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 60);
 
 const treeMat = new THREE.ShaderMaterial({
@@ -1066,14 +1082,17 @@ const treeMat = new THREE.ShaderMaterial({
     uTime: { value: 0 },
     uScale: { value: 900 },
     uIntro: { value: 1 },
+    uTrail: { value: 0 },
+    uTrailK: { value: 1 },
     uTint: { value: new THREE.Color(1, 1, 1) }
   },
   vertexShader: `
-    attribute vec3 aColor; attribute float aSize; attribute float aSeed;
-    uniform float uTime, uScale, uIntro;
+    attribute vec3 aColor; attribute float aSize; attribute float aSeed; attribute vec3 aTarget;
+    uniform float uTime, uScale, uIntro, uTrail, uTrailK;
     varying vec3 vC; varying float vT;
     void main(){
-      vec3 p = position;
+      // 开场时沿“目标 - 当前位置”的方向拉出拖尾（同一颗粒子多画几遍）
+      vec3 p = position - (aTarget - position) * (uTrail * uTrailK);
       float tt = uTime * 0.55 + aSeed * 6.2831;
 
       // 呼吸般的轻微摆动
@@ -1085,11 +1104,11 @@ const treeMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * mv;
 
       float tw = 0.62 + 0.38 * sin(uTime * (1.6 + aSeed * 2.2) + aSeed * 31.0);
-      vT = tw;
+      vT = tw * (1.0 - uTrail * 3.2);
       vC = aColor;
 
       float s = aSize * uScale / max(-mv.z, 0.001);
-      gl_PointSize = clamp(s * (0.82 + 0.34 * tw) * uIntro, 0.6, 34.0);
+      gl_PointSize = clamp(s * (0.82 + 0.34 * tw) * uIntro * (1.0 - uTrail * 3.0), 0.6, 34.0);
     }`,
   fragmentShader: `
     uniform vec3 uTint;
@@ -1105,7 +1124,21 @@ const treeMat = new THREE.ShaderMaterial({
 const treePoints = new THREE.Points(treeGeo, treeMat);
 treePoints.frustumCulled = false;
 treePoints.renderOrder = 10;
+treePoints.onBeforeRender = () => { treeMat.uniforms.uTrail.value = 0; };
 treeGroup.add(treePoints);
+
+/* 开场拖尾：同一批粒子多画两遍，沿着运动方向往后错开，形成光带 */
+const trailObjs = [];
+for (let i = 1; i <= 3; i++){
+  const o = new THREE.Points(treeGeo, treeMat);
+  o.frustumCulled = false;
+  o.renderOrder = 9;
+  const off = i * 0.05;
+  o.onBeforeRender = () => { treeMat.uniforms.uTrail.value = off; };
+  o.visible = false;
+  treeGroup.add(o);
+  trailObjs.push(o);
+}
 
 /* 顶部星星 */
 const star = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2313,6 +2346,29 @@ function animate(now){
   starHalo.material.opacity = (0.18 + 0.06 * Math.sin(elapsed * 1.3)) * intro * sFade;
   baseGlow.material.opacity = (0.26 + 0.05 * Math.sin(elapsed * 0.9)) * (0.3 + 0.7 * sFade);
   backGlow.material.opacity = 0.42 * (0.18 + 0.82 * sFade);
+
+  // 开场：拖尾光带 + 十字星芒，聚拢完成后收起
+  const introOn = intro < 0.995;
+  for (const o of trailObjs) o.visible = introOn;
+  treeMat.uniforms.uTrailK.value = 1.0;
+  for (const f of flares){
+    if (f.t < 0 && intro >= f.at && introOn){
+      f.t = 0;
+      f.sprite.visible = true;
+    }
+    if (f.t >= 0){
+      f.t += dt;
+      const k = f.t / 0.9;
+      if (k >= 1){
+        f.t = -1;
+        f.sprite.visible = false;
+      } else {
+        const sc = 4 + k * 16;
+        f.sprite.scale.set(sc, sc, 1);
+        f.sprite.material.opacity = (1 - k) * (1 - k) * 0.85;
+      }
+    }
+  }
 
   // 开场：粒子收拢完成的瞬间，光环炸开 + 一次闪光
   if (shockT < 0 && intro >= 0.9){
