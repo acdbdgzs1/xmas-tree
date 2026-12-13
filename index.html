@@ -269,7 +269,7 @@ const IS_MOBILE = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(navigator.us
 
 const TREE_H = 20;        // 树高
 const TREE_R = 7.0;       // 底部半径
-const N_CORE = IS_MOBILE ? 13000 : 32000;    // 树身粒子
+const N_CORE = IS_MOBILE ? 10000 : 32000;    // 树身粒子
 const N_GARLAND = IS_MOBILE ? 420 : 900;     // 金色灯串
 const N_TREE = N_CORE + N_GARLAND;
 
@@ -476,6 +476,24 @@ function makeFlakeTexture(){
   return tex;
 }
 const flakeTex = makeFlakeTexture();
+
+/* 开场聚拢完成时的光环 */
+function makeRingTexture(){
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(S / 2, S / 2, S * 0.30, S / 2, S / 2, S * 0.50);
+  grad.addColorStop(0.00, 'rgba(150,230,255,0)');
+  grad.addColorStop(0.55, 'rgba(185,244,255,0.50)');
+  grad.addColorStop(0.82, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(1.00, 'rgba(120,200,255,0)');
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const ringTex = makeRingTexture();
 
 /* =========================================================
    3. 天空穹顶
@@ -824,6 +842,17 @@ backGlow.position.set(0, 9, -18);
 backGlow.renderOrder = 5;
 scene.add(backGlow);
 
+/* 开场收拢完成时炸开的一圈光环 */
+const shock = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: ringTex, color: 0xcbf3ff, transparent: true, blending: THREE.AdditiveBlending,
+  depthWrite: false, opacity: 0
+}));
+shock.position.set(0, 9.5, 0);
+shock.visible = false;
+shock.renderOrder = 12;
+scene.add(shock);
+let shockT = -1;
+
 /* =========================================================
    8. 圣诞树粒子
    ========================================================= */
@@ -901,7 +930,13 @@ const GAL_CY = 10.5;
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
-    curPos[i3] = x * 30; curPos[i3+1] = y * 20 + 200; curPos[i3+2] = z * 30;
+    // 开场：粒子从球壳里被“吸”进来，聚成树
+    const sa = rnd() * TAU;
+    const sp = Math.acos(2 * rnd() - 1);
+    const sr = 26 + rnd() * 20;
+    curPos[i3]   = Math.sin(sp) * Math.cos(sa) * sr;
+    curPos[i3+1] = 10.5 + Math.cos(sp) * sr * 0.85;
+    curPos[i3+2] = Math.sin(sp) * Math.sin(sa) * sr;
 
     // 聚散目标：倾斜的螺旋星系（避免正对着看变成一条线）
     const arm = Math.floor(rnd() * 3);
@@ -1141,7 +1176,7 @@ let dustMat = null;
 /* =========================================================
    9. 飘雪
    ========================================================= */
-const SNOW_N = 2600;
+const SNOW_N = IS_MOBILE ? 1700 : 2600;
 const snowMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   uniforms: {
@@ -1265,7 +1300,7 @@ const fwMat = new THREE.ShaderMaterial({
     }`
 });
 const fwObjs = [];
-const FW_TRAIL = IS_MOBILE ? 4 : 7;
+const FW_TRAIL = IS_MOBILE ? 3 : 7;
 for (let k = 0; k < FW_TRAIL; k++){
   const obj = new THREE.Points(fwGeo, fwMat);
   obj.frustumCulled = false;
@@ -1462,11 +1497,14 @@ const cam = {
 const state = { scatter: false, snow: true, gesture: false, intro: 0 };
 
 function applyCamera(){
+  // 开场镜头从稍远处缓缓推近
+  const k = 1 + 0.34 * (1 - Math.min(1, state.intro * 1.15));
+  const R = cam.radius * k;
   const sp = Math.sin(cam.phi), cp = Math.cos(cam.phi);
   camera.position.set(
-    cam.target.x + cam.radius * sp * Math.sin(cam.theta),
-    cam.target.y + cam.radius * cp,
-    cam.target.z + cam.radius * sp * Math.cos(cam.theta)
+    cam.target.x + R * sp * Math.sin(cam.theta),
+    cam.target.y + R * cp,
+    cam.target.z + R * sp * Math.cos(cam.theta)
   );
   camera.lookAt(cam.target);
 }
@@ -2225,7 +2263,7 @@ function animate(now){
   last = now;
   elapsed += dt;
 
-  state.intro = Math.min(1, state.intro + dt * 0.75);
+  state.intro = Math.min(1, state.intro + dt * 0.45);
   const intro = Math.max(0, Math.min(1, state.intro));
 
   // 相机
@@ -2272,6 +2310,25 @@ function animate(now){
   starHalo.material.opacity = (0.18 + 0.06 * Math.sin(elapsed * 1.3)) * intro * sFade;
   baseGlow.material.opacity = (0.26 + 0.05 * Math.sin(elapsed * 0.9)) * (0.3 + 0.7 * sFade);
   backGlow.material.opacity = 0.42 * (0.18 + 0.82 * sFade);
+
+  // 开场：粒子收拢完成的瞬间，光环炸开 + 一次闪光
+  if (shockT < 0 && intro >= 0.9){
+    shockT = 0;
+    shock.visible = true;
+    spawnFlash(0, 11, 0, new THREE.Color(0xcbf3ff));
+  }
+  if (shockT >= 0){
+    shockT += dt;
+    const k = shockT / 1.5;
+    if (k >= 1){
+      shockT = -1;
+      shock.visible = false;
+    } else {
+      const sc = 9 + k * 66;
+      shock.scale.set(sc, sc, 1);
+      shock.material.opacity = (1 - k) * (1 - k) * 0.9;
+    }
+  }
 
   // 烟花
   updateBursts(dt);
