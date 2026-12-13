@@ -899,8 +899,14 @@ const GAL_CY = 10.5;
       const onBand = Math.abs(band) < 0.52;
       const g = rnd();
       if (onBand){
-        col = g < 0.55 ? cWhite : cIce;
-        sz = 0.075 + Math.pow(rnd(), 1.3) * 0.10;
+        if (rnd() < 0.055){
+          // 稀疏的“装饰灯”：更大更亮，暖白/金色，打破单调
+          col = rnd() < 0.5 ? cGold : cWhite;
+          sz = 0.16 + Math.pow(rnd(), 1.2) * 0.15;
+        } else {
+          col = g < 0.55 ? cWhite : cIce;
+          sz = 0.075 + Math.pow(rnd(), 1.3) * 0.10;
+        }
       } else {
         if (g < 0.45)      col = cIce;
         else if (g < 0.75) col = cTeal;
@@ -927,7 +933,7 @@ const GAL_CY = 10.5;
     const rib = i % 4;
     const ru = rnd();
     const rang = rib * (TAU / 4) + ru * 3.4 + (rnd() - 0.5) * 0.30;
-    const rrad = 12 + ru * 14;
+    const rrad = 18 + ru * 15;
     curPos[i3]   = Math.cos(rang) * rrad;
     curPos[i3+1] = -7 + ru * 36;
     curPos[i3+2] = Math.sin(rang) * rrad;
@@ -1565,7 +1571,7 @@ function applyCamera(){
   // 开场：镜头从粒子光带中间起步，边转边拉远，最后停在正常机位
   const t = Math.min(1, state.intro / 0.9);
   const e = 1 - Math.pow(1 - t, 3);
-  const k = 0.52 + 0.48 * e;
+  const k = 0.70 + 0.30 * e;
   const th = cam.theta - 0.85 * (1 - e);
   const ph = cam.phi + 0.16 * (1 - e);
   const R = cam.radius * k;
@@ -1837,14 +1843,15 @@ const hand = {
 
 /* 手势灵敏度：嫌不够灵就把阈值调低、增益调大 */
 const HAND_TUNE = {
-  interval: IS_MOBILE ? 70 : 28,   // 识别节流（毫秒）：手机上放宽，别把 CPU 吃满
+  interval: IS_MOBILE ? 95 : 28,   // 识别节流（毫秒）：手机上放宽，别把 CPU 吃满
   smooth: 0.6,       // 平滑系数，越大越跟手、越小越稳
   openAt: 2.9,       // 伸出指数 ≥ 这个 → 散开（满值 4.3）
   fistAt: 1.2,       // 伸出指数 ≤ 这个 → 聚拢
   yawSpeed: 11.0,    // 手掌偏离中心的转动速度（弧度/秒），越大转得越快
   pitchGain: 1.0,    // 上下移动的俯仰幅度
   pinchAt: 0.45,     // 比心判定：拇指食指指尖距离 / 掌心（越大越容易触发）
-  heartReach: 0.85,  // 比心判定：拇指和食指都要伸出掌心这么远（握拳时缩在掌心）
+  heartOut: 0.62,    // 比心：两个指尖都要离开掌心这么远（握拳时缩在掌心）
+  fistOut: 0.42,     // 握拳：食指指尖离掌心要小于这个值
   thumbPinch: 0.62,  // 竖大拇指：拇指尖必须离食指尖足够远，防止和比心混淆
   holdFrames: 4      // 一个手势要稳定几帧才触发
 };
@@ -1897,8 +1904,8 @@ async function startGesture(){
     toast('正在打开摄像头 …', 3000);
     hand.stream = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: IS_MOBILE ? 320 : 640 },
-        height: { ideal: IS_MOBILE ? 240 : 480 },
+        width: { ideal: IS_MOBILE ? 256 : 640 },
+        height: { ideal: IS_MOBILE ? 192 : 480 },
         facingMode: 'user'
       },
       audio: false
@@ -2085,7 +2092,13 @@ function handleHand(res, now){
   const ext = fExt.filter(Boolean).length;
   const thumbOut = d2(lm[4], wrist) > d2(lm[2], wrist) * 1.25;
   const pinch = d2(lm[4], lm[8]) / span;
-  // 拇指、食指各自伸出掌心的程度（比心时两根都伸出去且指尖相碰；握拳时都缩回掌心）
+  // 掌心中心：判定“指尖是否离开掌心”，这是握拳和比心最本质的区别
+  const palm = {
+    x: (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5,
+    y: (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5
+  };
+  const idxOut = d2(lm[8], palm) / span;      // 食指指尖离掌心多远
+  const thumbOutPalm = d2(lm[4], palm) / span; // 拇指指尖离掌心多远
   const idxReach = d2(lm[8], wrist) / span;
   const thumbReach = d2(lm[4], wrist) / span;
   // 竖大拇指：拇指尖要明显高于指根（画面 y 轴向下）
@@ -2105,10 +2118,10 @@ function handleHand(res, now){
   } else if (othersCurled && !idx && thumbUp && pinch > HAND_TUNE.thumbPinch){
     pose = 'thumb';                                                       // 竖大拇指（拇指朝上、离食指远）
   } else if (othersCurled && !idx && pinch < HAND_TUNE.pinchAt
-             && idxReach > HAND_TUNE.heartReach && thumbReach > HAND_TUNE.heartReach){
-    pose = 'heart';                                                       // 比心（拇指食指都伸出、指尖相碰）
-  } else if (ext === 0){
-    pose = 'fist';                                                        // 握拳
+             && idxOut > HAND_TUNE.heartOut && thumbOutPalm > HAND_TUNE.heartOut){
+    pose = 'heart';                                                       // 比心（两个指尖都离开掌心并相碰）
+  } else if (ext === 0 && idxOut < HAND_TUNE.fistOut){
+    pose = 'fist';                                                        // 握拳（指尖收回掌心）
   }
 
   const POSE_TEXT = { peace: '比二', thumb: '大拇指', heart: '比心', open: '张手', fist: '握拳' };
@@ -2265,7 +2278,7 @@ function animate(now){
   // 开场：拖尾光带 + 十字星芒，聚拢完成后收起
   const introOn = intro < 0.995;
   for (const o of trailObjs) o.visible = introOn;
-  treeMat.uniforms.uTrailK.value = 1.0;
+  treeMat.uniforms.uTrailK.value = Math.min(1, Math.max(0, (state.intro - 0.12) * 3.5));
   for (const f of flares){
     if (f.t < 0 && intro >= f.at && introOn){
       f.t = 0;
