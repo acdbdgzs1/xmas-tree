@@ -270,7 +270,7 @@ const IS_MOBILE = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(navigator.us
 const TREE_H = 20;        // 树高
 const TREE_R = 7.0;       // 底部半径
 const N_CORE = IS_MOBILE ? 10000 : 32000;    // 树身粒子
-const N_GARLAND = IS_MOBILE ? 420 : 900;     // 金色灯串
+const N_GARLAND = IS_MOBILE ? 620 : 1400;    // 金 + 粉两条灯串
 const N_TREE = N_CORE + N_GARLAND;
 
 function mulberry32(a){
@@ -864,6 +864,7 @@ const cTeal     = new THREE.Color('#4cecd0');
 const cIce      = new THREE.Color('#9df1ff');
 const cWhite    = new THREE.Color('#ffffff');
 const cGold     = new THREE.Color('#ffcf8a');
+    const cPink     = new THREE.Color('#ff7fb8');
 
 const GAL_CY = 10.5;
 
@@ -905,16 +906,24 @@ const GAL_CY = 10.5;
       // 少量大颗“亮星”，让粒子群有层次
       if (rnd() < 0.03) sz *= 2.2;
     } else {
-      // 金色灯串：一条螺旋线缠在树表面（点状，不做成实线）
+      // 灯串：金色 + 粉色两条螺旋线缠在树表面（互相错开，盘成麻花）
       const k = (i - N_CORE) / N_GARLAND;
+      const isPink = rnd() < 0.5;
       const t = 0.02 + Math.pow(k, 0.92) * 0.965;
       y = t * TREE_H;
-      const r = TREE_R * (1 - t) * 1.03 + (rnd() - 0.5) * 0.22;
-      const a = t * 9 * TAU + (rnd() - 0.5) * 0.10;
+      const r = TREE_R * (1 - t) * 1.04 + (rnd() - 0.5) * 0.20;
+      // 金色 9 圈、粉色 7 圈，相位错开半圈，视觉上交织
+      const turns = isPink ? 7 : 9;
+      const a = t * turns * TAU + (isPink ? Math.PI : 0) + (rnd() - 0.5) * 0.10;
       x = Math.cos(a) * r;
       z = Math.sin(a) * r;
-      col = rnd() < 0.82 ? cGold : cWhite;
-      sz = 0.11 + Math.pow(rnd(), 1.4) * 0.09;
+      if (isPink){
+        col = rnd() < 0.80 ? cPink : cWhite;
+        sz = 0.115 + Math.pow(rnd(), 1.3) * 0.10;
+      } else {
+        col = rnd() < 0.82 ? cGold : cWhite;
+        sz = 0.11 + Math.pow(rnd(), 1.4) * 0.09;
+      }
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
