@@ -294,7 +294,7 @@ let quality = 2;            // 2 高 / 1 中（降分辨率）/ 0 低（关泛�
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.86;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 3000);
@@ -1097,7 +1097,7 @@ const treeMat = new THREE.ShaderMaterial({
       float a = smoothstep(0.5, 0.02, d);
       a = pow(a, 1.7);
       vec3 col = vC * (0.62 + 0.45 * vT) * uTint;
-      gl_FragColor = vec4(col, a * 0.68);
+      gl_FragColor = vec4(col, a * 0.56);
     }`
 });
 const treePoints = new THREE.Points(treeGeo, treeMat);
@@ -1546,7 +1546,7 @@ const composer = new EffectComposer(renderer);
 composer.setPixelRatio(DPR);
 composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.62, 0.75, 0.62);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.72, 0.72);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -2196,7 +2196,7 @@ function applyQuality(){
   composer.setPixelRatio(DPR);
   composer.setSize(innerWidth, innerHeight);
   bloom.enabled = quality > 0;
-  bloom.strength = quality === 2 ? 0.62 : 0.5;
+  bloom.strength = quality === 2 ? 0.42 : 0.34;
   const scale = innerHeight * DPR * 1.12;
   treeMat.uniforms.uScale.value = scale;
   snowMat.uniforms.uScale.value = scale;
@@ -2212,7 +2212,7 @@ function animate(now){
   last = now;
   elapsed += dt;
 
-  state.intro = Math.min(1, state.intro + dt * 0.28);
+  if (elapsed > 1.25) state.intro = Math.min(1, state.intro + dt * 0.30);
   const intro = Math.max(0, Math.min(1, state.intro));
 
   // 相机
