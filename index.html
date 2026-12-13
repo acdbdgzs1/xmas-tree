@@ -878,63 +878,43 @@ const GAL_CY = 10.5;
       const t = 1 - Math.sqrt(1 - u);          // 0 底 → 1 顶
       y = t * TREE_H;
 
-      // 圆锥主体（撑起树的轮廓）+ 一条很亮的螺旋光带缠在外面
-      const TURNS = 10.5;
-      const ang = t * TURNS * TAU;
-      const rrBase = TREE_R * (1 - t);
-      const g = rnd();
+      // 分层枝条：每层从外沿向内收，形成台阶轮廓
+      const TIERS = 9;
+      const tt = t * TIERS;
+      const ph = tt - Math.floor(tt);
+      const profile = 0.84 + 0.32 * (1 - ph);
 
-      if (g < 0.64){
-        // 圆锥体：贴着表面为主，少量填内部，保证是一棵“实心”的树
-        const shell = rnd() < 0.80;
-        let r = rrBase * (0.90 + 0.10 * rnd());
-        if (!shell) r *= Math.sqrt(rnd());
-        const a = rnd() * TAU;
-        x = Math.cos(a) * r;
-        z = Math.sin(a) * r;
-        const cc = rnd();
-        if (cc < 0.42)      col = cIce;
-        else if (cc < 0.68) col = cTeal;
-        else if (cc < 0.90) col = cWhite;
-        else                col = cDeepTeal;
-        sz = 0.048 + Math.pow(rnd(), 1.8) * 0.085;
-      } else if (g < 0.90){
-        // 螺旋光带：贴着圆锥表面绕上去的亮线
-        const band = (rnd() - 0.5) * 0.5;
-        const rad = Math.max(0.05, rrBase + band);
-        const aa = ang + (rnd() - 0.5) * 0.035;
-        x = Math.cos(aa) * rad;
-        z = Math.sin(aa) * rad;
-        if (rnd() < 0.06){
-          col = rnd() < 0.5 ? cGold : cWhite;
-          sz = 0.16 + Math.pow(rnd(), 1.2) * 0.14;
-        } else {
-          col = rnd() < 0.62 ? cWhite : cIce;
-          sz = 0.075 + Math.pow(rnd(), 1.3) * 0.09;
-        }
-      } else {
-        // 光带外侧飘散的细雾，增加层次
-        const spray = Math.pow(rnd(), 1.8) * 1.0;
-        const rad = rrBase + spray;
-        const aa = ang + (rnd() - 0.5) * 0.5;
-        x = Math.cos(aa) * rad;
-        z = Math.sin(aa) * rad;
-        col = rnd() < 0.45 ? cTeal : cDeepTeal;
-        sz = 0.04 + Math.pow(rnd(), 1.9) * 0.07;
-      }
-      if (rnd() < 0.02) sz *= 2.0;
-    } else {
-      // 光带核心：两条互相错开 180° 的亮线，盘成双螺旋
-      const k = (i - N_CORE) / N_GARLAND;
-      const t = 0.015 + Math.pow(k, 0.96) * 0.97;
-      y = t * TREE_H;
-      const strand = (i % 2) * Math.PI;
-      const a = t * 10.5 * TAU + strand + (rnd() - 0.5) * 0.012;
-      const r = TREE_R * (1 - t) + (rnd() - 0.5) * 0.10;
+      const shell = rnd() < 0.76;
+      let r = TREE_R * (1 - t) * profile;
+      r *= shell ? (0.86 + 0.14 * rnd()) : Math.sqrt(rnd()) * 0.95;
+      r *= 0.94 + 0.12 * rnd();
+
+      const a = rnd() * TAU + t * 3.4;
       x = Math.cos(a) * r;
       z = Math.sin(a) * r;
-      col = rnd() < 0.75 ? cWhite : cIce;
-      sz = 0.10 + Math.pow(rnd(), 1.2) * 0.09;
+
+      if (t > 0.965){ y = TREE_H - Math.pow(rnd(), 2) * 1.1; }
+
+      const g = rnd();
+      if (g < 0.40)       col = cIce;
+      else if (g < 0.60)  col = cTeal;
+      else if (g < 0.74)  col = cWhite;
+      else if (g < 0.95)  col = cDeepTeal;
+      else                col = cGold;
+      sz = 0.046 + Math.pow(rnd(), 1.9) * 0.088;
+      // 少量大颗“亮星”，让粒子群有层次
+      if (rnd() < 0.03) sz *= 2.2;
+    } else {
+      // 金色灯串：一条螺旋线缠在树表面（点状，不做成实线）
+      const k = (i - N_CORE) / N_GARLAND;
+      const t = 0.02 + Math.pow(k, 0.92) * 0.965;
+      y = t * TREE_H;
+      const r = TREE_R * (1 - t) * 1.03 + (rnd() - 0.5) * 0.22;
+      const a = t * 9 * TAU + (rnd() - 0.5) * 0.10;
+      x = Math.cos(a) * r;
+      z = Math.sin(a) * r;
+      col = rnd() < 0.82 ? cGold : cWhite;
+      sz = 0.11 + Math.pow(rnd(), 1.4) * 0.09;
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
