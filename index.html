@@ -878,40 +878,49 @@ const GAL_CY = 10.5;
       const t = 1 - Math.sqrt(1 - u);          // 0 底 → 1 顶
       y = t * TREE_H;
 
-      // 螺旋光带：整棵树就是一条从底盘到顶端的光带
+      // 圆锥主体（撑起树的轮廓）+ 一条很亮的螺旋光带缠在外面
       const TURNS = 10.5;
       const ang = t * TURNS * TAU;
       const rrBase = TREE_R * (1 - t);
-      // 72% 贴着光带（形成清晰的螺旋线），28% 向外喷洒成雾
-      let band;
-      if (rnd() < 0.72){
-        band = (rnd() - 0.5) * 1.05;
-      } else {
-        const spray = Math.pow(rnd(), 1.7) * 1.15;
-        band = (rnd() < 0.5 ? -1 : 1) * spray;
-      }
-      const rad = Math.max(0.04, rrBase + band);
-      const aa = ang + (rnd() - 0.5) * 0.03;
-      x = Math.cos(aa) * rad;
-      z = Math.sin(aa) * rad;
-
-      // 贴着光带的更白更亮，喷出去的偏青偏暗
-      const onBand = Math.abs(band) < 0.52;
       const g = rnd();
-      if (onBand){
-        if (rnd() < 0.055){
-          // 稀疏的“装饰灯”：更大更亮，暖白/金色，打破单调
+
+      if (g < 0.64){
+        // 圆锥体：贴着表面为主，少量填内部，保证是一棵“实心”的树
+        const shell = rnd() < 0.80;
+        let r = rrBase * (0.90 + 0.10 * rnd());
+        if (!shell) r *= Math.sqrt(rnd());
+        const a = rnd() * TAU;
+        x = Math.cos(a) * r;
+        z = Math.sin(a) * r;
+        const cc = rnd();
+        if (cc < 0.42)      col = cIce;
+        else if (cc < 0.68) col = cTeal;
+        else if (cc < 0.90) col = cWhite;
+        else                col = cDeepTeal;
+        sz = 0.048 + Math.pow(rnd(), 1.8) * 0.085;
+      } else if (g < 0.90){
+        // 螺旋光带：贴着圆锥表面绕上去的亮线
+        const band = (rnd() - 0.5) * 0.5;
+        const rad = Math.max(0.05, rrBase + band);
+        const aa = ang + (rnd() - 0.5) * 0.035;
+        x = Math.cos(aa) * rad;
+        z = Math.sin(aa) * rad;
+        if (rnd() < 0.06){
           col = rnd() < 0.5 ? cGold : cWhite;
-          sz = 0.16 + Math.pow(rnd(), 1.2) * 0.15;
+          sz = 0.16 + Math.pow(rnd(), 1.2) * 0.14;
         } else {
-          col = g < 0.55 ? cWhite : cIce;
-          sz = 0.075 + Math.pow(rnd(), 1.3) * 0.10;
+          col = rnd() < 0.62 ? cWhite : cIce;
+          sz = 0.075 + Math.pow(rnd(), 1.3) * 0.09;
         }
       } else {
-        if (g < 0.45)      col = cIce;
-        else if (g < 0.75) col = cTeal;
-        else               col = cDeepTeal;
-        sz = 0.042 + Math.pow(rnd(), 1.9) * 0.08;
+        // 光带外侧飘散的细雾，增加层次
+        const spray = Math.pow(rnd(), 1.8) * 1.0;
+        const rad = rrBase + spray;
+        const aa = ang + (rnd() - 0.5) * 0.5;
+        x = Math.cos(aa) * rad;
+        z = Math.sin(aa) * rad;
+        col = rnd() < 0.45 ? cTeal : cDeepTeal;
+        sz = 0.04 + Math.pow(rnd(), 1.9) * 0.07;
       }
       if (rnd() < 0.02) sz *= 2.0;
     } else {
@@ -1851,7 +1860,7 @@ const HAND_TUNE = {
   pitchGain: 1.0,    // 上下移动的俯仰幅度
   pinchAt: 0.45,     // 比心判定：拇指食指指尖距离 / 掌心（越大越容易触发）
   heartOut: 0.62,    // 比心：两个指尖都要离开掌心这么远（握拳时缩在掌心）
-  fistOut: 0.42,     // 握拳：食指指尖离掌心要小于这个值
+  fistOut: 0.58,     // 握拳：食指指尖离掌心要小于这个值
   thumbPinch: 0.62,  // 竖大拇指：拇指尖必须离食指尖足够远，防止和比心混淆
   holdFrames: 4      // 一个手势要稳定几帧才触发
 };
@@ -2120,7 +2129,7 @@ function handleHand(res, now){
   } else if (othersCurled && !idx && pinch < HAND_TUNE.pinchAt
              && idxOut > HAND_TUNE.heartOut && thumbOutPalm > HAND_TUNE.heartOut){
     pose = 'heart';                                                       // 比心（两个指尖都离开掌心并相碰）
-  } else if (ext === 0 && idxOut < HAND_TUNE.fistOut){
+  } else if (ext <= 1 && idxOut < HAND_TUNE.fistOut){
     pose = 'fist';                                                        // 握拳（指尖收回掌心）
   }
 
