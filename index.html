@@ -930,13 +930,12 @@ const GAL_CY = 10.5;
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
-    // 开场：粒子从球壳里被“吸”进来，聚成树
+    // 开场：粒子从底部一圈宽环带里螺旋上升，最后收束到树尖
     const sa = rnd() * TAU;
-    const sp = Math.acos(2 * rnd() - 1);
-    const sr = 26 + rnd() * 20;
-    curPos[i3]   = Math.sin(sp) * Math.cos(sa) * sr;
-    curPos[i3+1] = 10.5 + Math.cos(sp) * sr * 0.85;
-    curPos[i3+2] = Math.sin(sp) * Math.sin(sa) * sr;
+    const sr = 20 + rnd() * 16;
+    curPos[i3]   = Math.cos(sa) * sr;
+    curPos[i3+1] = -7 + rnd() * 9;
+    curPos[i3+2] = Math.sin(sa) * sr;
 
     // 聚散目标：倾斜的螺旋星系（避免正对着看变成一条线）
     const arm = Math.floor(rnd() * 3);
@@ -957,7 +956,8 @@ const GAL_CY = 10.5;
     vColor[i3] = col.r; vColor[i3+1] = col.g; vColor[i3+2] = col.b;
     vSize[i] = sz;
     vSeed[i] = rnd();
-    offsetRate[i] = 0.022 + rnd() * 0.06;
+    // 越靠下的粒子收敛越快，树从底部往上“长”，最后才轮到树尖
+    offsetRate[i] = (0.024 + rnd() * 0.05) * (1.25 - 0.5 * (y / TREE_H));
   }
 })();
 
@@ -2220,6 +2220,7 @@ resize();
    16. 主循环
    ========================================================= */
 let spinAngle = 0;
+let introSpin = Math.PI * 1.7;   // 开场那一圈螺旋，几秒内衰减到 0
 let handYaw = 0;
 let handYawVel = 0;
 let scatterAmt = 0;
@@ -2275,11 +2276,12 @@ function animate(now){
   cam.target.y = (IS_MOBILE ? 8.0 : 11.4) + Math.sin(elapsed * 0.32) * 0.35;
   applyCamera();
 
-  // 树自转：常速慢转 + 手势横向速度（可无限转，支持 360°）
+  // 树自转：常速慢转 + 手势横向速度 + 开场螺旋（逐渐停下）
   spinAngle += dt * 0.055;
+  introSpin *= Math.pow(0.30, dt);
   handYaw += handYawVel * dt;
   handYawVel *= Math.pow(0.06, dt);
-  treeGroup.rotation.y = spinAngle + handYaw;
+  treeGroup.rotation.y = spinAngle + handYaw + introSpin;
 
   // 粒子聚散
   const target = SHAPES[shapeIndex];
