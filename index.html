@@ -200,7 +200,6 @@
 
 <div id="topbar">
   <button class="mini" id="btnQ" title="画质（Q）">高</button>
-  <button class="mini" id="btnMusic" title="音乐">♪</button>
   <button class="mini" id="btnFull" title="全屏">⛶</button>
   <button class="mini" id="btnDemo" title="自动演示">▶</button>
 </div>
@@ -478,23 +477,7 @@ function makeFlakeTexture(){
 }
 const flakeTex = makeFlakeTexture();
 
-/* 开场聚拢完成时的光环 */
-function makeRingTexture(){
-  const S = 256, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(S / 2, S / 2, S * 0.36, S / 2, S / 2, S * 0.50);
-  grad.addColorStop(0.00, 'rgba(150,230,255,0)');
-  grad.addColorStop(0.72, 'rgba(185,244,255,0.35)');
-  grad.addColorStop(0.88, 'rgba(255,255,255,0.85)');
-  grad.addColorStop(1.00, 'rgba(120,200,255,0)');
-  g.fillStyle = grad;
-  g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.fill();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-const ringTex = makeRingTexture();
+
 
 /* =========================================================
    3. 天空穹顶
@@ -843,17 +826,6 @@ backGlow.position.set(0, 9, -18);
 backGlow.renderOrder = 5;
 scene.add(backGlow);
 
-/* 开场收拢完成时炸开的一圈光环 */
-const shock = new THREE.Sprite(new THREE.SpriteMaterial({
-  map: ringTex, color: 0xcbf3ff, transparent: true, blending: THREE.AdditiveBlending,
-  depthWrite: false, opacity: 0
-}));
-shock.position.set(0, 9.5, 0);
-shock.visible = false;
-shock.renderOrder = 12;
-scene.add(shock);
-let shockT = -1;
-
 /* 开场时在画面里闪几颗十字星芒（参考视频里那种镜头光斑） */
 const flares = [];
 [[7, 17, -3], [-9, 12, -5], [1, 22, -7]].forEach((p, i) => {
@@ -946,12 +918,14 @@ const GAL_CY = 10.5;
     }
 
     treePos[i3] = x; treePos[i3+1] = y; treePos[i3+2] = z;
-    // 开场：粒子从底部一圈宽环带里螺旋上升，最后收束到树尖
-    const sa = rnd() * TAU;
-    const sr = 20 + rnd() * 16;
-    curPos[i3]   = Math.cos(sa) * sr;
-    curPos[i3+1] = -7 + rnd() * 9;
-    curPos[i3+2] = Math.sin(sa) * sr;
+    // 开场：粒子沿几股螺旋光带分布，镜头从光带中间穿过去
+    const rib = i % 4;
+    const ru = rnd();
+    const rang = rib * (TAU / 4) + ru * 3.4 + (rnd() - 0.5) * 0.30;
+    const rrad = 12 + ru * 14;
+    curPos[i3]   = Math.cos(rang) * rrad;
+    curPos[i3+1] = -7 + ru * 36;
+    curPos[i3+2] = Math.sin(rang) * rrad;
 
     // 聚散目标：倾斜的螺旋星系（避免正对着看变成一条线）
     const arm = Math.floor(rnd() * 3);
@@ -1531,14 +1505,18 @@ const cam = {
 const state = { scatter: false, snow: true, gesture: false, intro: 0 };
 
 function applyCamera(){
-  // 开场镜头从稍远处缓缓推近
-  const k = 1 + 0.34 * (1 - Math.min(1, state.intro * 1.15));
+  // 开场：镜头从粒子光带中间起步，边转边拉远，最后停在正常机位
+  const t = Math.min(1, state.intro / 0.9);
+  const e = 1 - Math.pow(1 - t, 3);
+  const k = 0.52 + 0.48 * e;
+  const th = cam.theta - 0.85 * (1 - e);
+  const ph = cam.phi + 0.16 * (1 - e);
   const R = cam.radius * k;
-  const sp = Math.sin(cam.phi), cp = Math.cos(cam.phi);
+  const sp = Math.sin(ph), cp = Math.cos(ph);
   camera.position.set(
-    cam.target.x + R * sp * Math.sin(cam.theta),
+    cam.target.x + R * sp * Math.sin(th),
     cam.target.y + R * cp,
-    cam.target.z + R * sp * Math.cos(cam.theta)
+    cam.target.z + R * sp * Math.cos(th)
   );
   camera.lookAt(cam.target);
 }
@@ -1718,126 +1696,6 @@ btnDemo.addEventListener('click', () => {
   toast(demoOn ? '自动演示开始：定时换形态、换配色、放烟花' : '自动演示已停止', 2800);
 });
 
-/* =========================================================
-   音乐：优先播放同目录的 last-christmas.mp3，没有就用内置合成
-   ========================================================= */
-const btnMusic = document.getElementById('btnMusic');
-const music = { ctx: null, master: null, on: false, timer: 0, nextTime: 0, step: 0, mode: 'synth' };
-let audioEl = null, synthOn = false;
-
-const TEMPO = 112;
-const EIGHTH = 60 / TEMPO / 2;
-const CHORDS = [
-  [48, [60, 64, 67]],   // C
-  [43, [59, 62, 67]],   // G
-  [45, [60, 64, 69]],   // Am
-  [41, [60, 65, 69]]    // F
-];
-const ARP = [0, 1, 2, 1, 0, 2, 1, 2];
-
-const midiFreq = m => 440 * Math.pow(2, (m - 69) / 12);
-
-function initAudio(){
-  if (music.ctx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  music.ctx = new AC();
-  music.master = music.ctx.createGain();
-  music.master.gain.value = 0.5;
-  music.master.connect(music.ctx.destination);
-  if (music.ctx.state === 'suspended') music.ctx.resume();
-}
-
-function tone(freq, type, t, dur, vol){
-  const ctx = music.ctx;
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
-  o.type = type;
-  o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(music.master);
-  o.start(t); o.stop(t + dur + 0.06);
-}
-
-function scheduler(){
-  if (!synthOn || !music.ctx) return;
-  const ctx = music.ctx;
-  while (music.nextTime < ctx.currentTime + 0.45){
-    const s = music.step;
-    const bar = Math.floor(s / 8) % CHORDS.length;
-    const pos = s % 8;
-    const [root, notes] = CHORDS[bar];
-
-    if (pos === 0){
-      tone(midiFreq(root), 'sine', music.nextTime, EIGHTH * 7, 0.16);
-      tone(midiFreq(root - 12), 'sine', music.nextTime, EIGHTH * 4, 0.10);
-    }
-    const n = notes[ARP[pos]];
-    tone(midiFreq(n + 12 + (pos % 4 === 3 ? 12 : 0)), 'triangle', music.nextTime, EIGHTH * 3.4, 0.075);
-    if (pos % 2 === 0) tone(midiFreq(n + 24), 'sine', music.nextTime, EIGHTH * 1.8, 0.030);
-
-    music.nextTime += EIGHTH;
-    music.step = (s + 1) % (CHORDS.length * 8);
-  }
-  music.timer = setTimeout(scheduler, 110);
-}
-
-function startSynth(){
-  if (synthOn || !music.ctx) return;
-  synthOn = true;
-  music.nextTime = music.ctx.currentTime + 0.08;
-  music.step = 0;
-  scheduler();
-}
-function stopSynth(){
-  synthOn = false;
-  clearTimeout(music.timer);
-}
-
-function startMusic(){
-  initAudio();
-
-  // 同目录有 last-christmas.mp3 就放原曲，否则用合成伴奏
-  if (!audioEl){
-    audioEl = new Audio('last-christmas.mp3');
-    audioEl.loop = true;
-    audioEl.volume = 0.55;
-    audioEl.addEventListener('canplay', () => {
-      if (!music.on) return;
-      stopSynth();
-      music.mode = 'file';
-      audioEl.play().catch(() => {});
-    });
-    audioEl.addEventListener('error', () => {
-      music.mode = 'synth';
-      if (music.on) startSynth();
-    });
-    audioEl.load();
-  }
-
-  if (audioEl && audioEl.readyState >= 3 && music.mode === 'file'){
-    audioEl.play().catch(() => {});
-  } else {
-    startSynth();
-  }
-}
-
-function stopMusic(){
-  stopSynth();
-  if (audioEl) audioEl.pause();
-}
-
-btnMusic.addEventListener('click', () => {
-  music.on = !music.on;
-  btnMusic.classList.toggle('on', music.on);
-  if (music.on){
-    startMusic();
-    toast('音乐已开 · 同目录放 last-christmas.mp3 就播原曲，否则是内置合成版', 3800);
-  } else {
-    stopMusic();
-  }
-});
 btnFire.addEventListener('click', () => {
   for (let i = 0; i < 3; i++){
     setTimeout(() => fireBurst(
@@ -1859,7 +1717,6 @@ addEventListener('keydown', e => {
   else if (e.key === 'c' || e.key === 'C') btnTheme.click();
   else if (e.key === 'd' || e.key === 'D') btnDemo.click();
   else if (e.key === 'v' || e.key === 'V') btnFull.click();
-  else if (e.key === 'm' || e.key === 'M') btnMusic.click();
   else if (e.key === 'q' || e.key === 'Q') btnQ.click();
 });
 
@@ -2298,7 +2155,7 @@ function animate(now){
   last = now;
   elapsed += dt;
 
-  state.intro = Math.min(1, state.intro + dt * 0.45);
+  state.intro = Math.min(1, state.intro + dt * 0.28);
   const intro = Math.max(0, Math.min(1, state.intro));
 
   // 相机
@@ -2370,23 +2227,10 @@ function animate(now){
     }
   }
 
-  // 开场：粒子收拢完成的瞬间，光环炸开 + 一次闪光
-  if (shockT < 0 && intro >= 0.9){
-    shockT = 0;
-    shock.visible = true;
+  // 开场收拢完成时，只闪一下光（不要光圈）
+  if (!window.__ignited && intro >= 0.92){
+    window.__ignited = true;
     spawnFlash(0, 11, 0, new THREE.Color(0xcbf3ff));
-  }
-  if (shockT >= 0){
-    shockT += dt;
-    const k = shockT / 0.9;
-    if (k >= 1){
-      shockT = -1;
-      shock.visible = false;
-    } else {
-      const sc = 5 + k * 24;
-      shock.scale.set(sc, sc, 1);
-      shock.material.opacity = (1 - k) * (1 - k) * 0.55;
-    }
   }
 
   // 烟花
